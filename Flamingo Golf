@@ -1,0 +1,526 @@
+import { useState, useMemo } from "react";
+
+const HOLES = [
+  { hole: 1, par: 2 }, { hole: 2, par: 2 }, { hole: 3, par: 3 },
+  { hole: 4, par: 2 }, { hole: 5, par: 2 }, { hole: 6, par: 2 },
+  { hole: 7, par: 3 }, { hole: 8, par: 3 }, { hole: 9, par: 3 },
+  { hole: 10, par: 3 }, { hole: 11, par: 3 }, { hole: 12, par: 2 },
+  { hole: 13, par: 3 }, { hole: 14, par: 2 }, { hole: 15, par: 3 },
+  { hole: 16, par: 3 }, { hole: 17, par: 2 }, { hole: 18, par: 3 },
+];
+const OUT_PAR = 22;
+const IN_PAR = 22;
+const TOTAL_PAR = 44;
+
+const COLORS = ["#4ade80","#60a5fa","#f472b6","#fb923c","#a78bfa","#34d399","#fbbf24","#f87171"];
+
+function scoreColor(score, par) {
+  const diff = score - par;
+  if (diff <= -2) return "#ffd700";
+  if (diff === -1) return "#4ade80";
+  if (diff === 0) return "#94a3b8";
+  if (diff === 1) return "#fb923c";
+  return "#f87171";
+}
+
+function scoreLabel(score, par) {
+  const diff = score - par;
+  if (diff <= -2) return "Eagle";
+  if (diff === -1) return "Birdie";
+  if (diff === 0) return "Par";
+  if (diff === 1) return "Bogey";
+  if (diff === 2) return "Double";
+  return `+${diff}`;
+}
+
+export default function App() {
+  const [players, setPlayers] = useState([]);
+  const [newName, setNewName] = useState("");
+  const [scores, setScores] = useState({});
+  const [rounds, setRounds] = useState({});
+  const [view, setView] = useState("scorecard"); // scorecard | leaderboard | averages
+  const [activeRound, setActiveRound] = useState(null);
+  const [nameError, setNameError] = useState("");
+
+  const addPlayer = () => {
+    const name = newName.trim();
+    if (!name) return;
+    if (players.includes(name)) { setNameError("Name already exists"); return; }
+    setPlayers(p => [...p, name]);
+    setScores(s => ({ ...s, [name]: {} }));
+    setRounds(r => ({ ...r, [name]: [] }));
+    setNewName("");
+    setNameError("");
+  };
+
+  const removePlayer = (name) => {
+    setPlayers(p => p.filter(x => x !== name));
+    setScores(s => { const c = {...s}; delete c[name]; return c; });
+    setRounds(r => { const c = {...r}; delete c[name]; return c; });
+  };
+
+  const setScore = (player, hole, val) => {
+    const num = parseInt(val);
+    setScores(s => ({
+      ...s,
+      [player]: { ...s[player], [hole]: isNaN(num) || num < 1 ? undefined : Math.min(num, 10) }
+    }));
+  };
+
+  const saveRound = () => {
+    const newRounds = { ...rounds };
+    players.forEach(p => {
+      const playerScores = scores[p];
+      const complete = HOLES.every(h => playerScores[h.hole] !== undefined);
+      if (complete) {
+        newRounds[p] = [...(newRounds[p] || []), { ...playerScores, date: new Date().toLocaleDateString() }];
+      }
+    });
+    setRounds(newRounds);
+    setScores(s => {
+      const reset = {};
+      players.forEach(p => reset[p] = {});
+      return reset;
+    });
+    setActiveRound(null);
+    alert("Round saved!");
+  };
+
+  const getTotal = (playerScores, holeNums) =>
+    holeNums.reduce((sum, h) => sum + (playerScores[h] || 0), 0);
+
+  const outHoles = HOLES.slice(0, 9).map(h => h.hole);
+  const inHoles = HOLES.slice(9).map(h => h.hole);
+
+  const leaderboard = useMemo(() => {
+    return players.map(p => {
+      const allRounds = rounds[p] || [];
+      if (!allRounds.length) return { name: p, rounds: 0, best: null, avg: null };
+      const totals = allRounds.map(r => HOLES.reduce((s, h) => s + (r[h.hole] || 0), 0));
+      const best = Math.min(...totals);
+      const avg = totals.reduce((a, b) => a + b, 0) / totals.length;
+      return { name: p, rounds: allRounds.length, best, avg: avg.toFixed(1) };
+    }).sort((a, b) => (a.best ?? 999) - (b.best ?? 999));
+  }, [rounds, players]);
+
+  const holeAverages = useMemo(() => {
+    return players.map(p => {
+      const allRounds = rounds[p] || [];
+      const avgs = {};
+      HOLES.forEach(h => {
+        const vals = allRounds.map(r => r[h.hole]).filter(Boolean);
+        avgs[h.hole] = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(2) : "-";
+      });
+      return { name: p, avgs };
+    });
+  }, [rounds, players]);
+
+  const currentFilled = players.length > 0 && players.every(p =>
+    HOLES.every(h => scores[p]?.[h.hole] !== undefined)
+  );
+
+  return (
+    <div style={{
+      minHeight: "100vh",
+      background: "linear-gradient(135deg, #0a1628 0%, #0d2137 50%, #0a1a2e 100%)",
+      fontFamily: "'Trebuchet MS', 'Gill Sans', sans-serif",
+      color: "#e2e8f0",
+      padding: "0 0 80px 0"
+    }}>
+      {/* Header */}
+      <div style={{
+        background: "linear-gradient(90deg, #1a3a2a 0%, #0f2d1e 100%)",
+        borderBottom: "3px solid #22c55e",
+        padding: "28px 24px 18px",
+        textAlign: "center",
+        position: "relative",
+        overflow: "hidden"
+      }}>
+        <div style={{
+          position: "absolute", top: 0, left: 0, right: 0, bottom: 0,
+          backgroundImage: "radial-gradient(circle at 20% 50%, rgba(34,197,94,0.08) 0%, transparent 60%), radial-gradient(circle at 80% 50%, rgba(34,197,94,0.05) 0%, transparent 60%)",
+          pointerEvents: "none"
+        }} />
+        <div style={{ fontSize: 42, marginBottom: 4 }}>⛳</div>
+        <h1 style={{
+          margin: 0, fontSize: 28, fontWeight: 900, letterSpacing: 3,
+          textTransform: "uppercase", color: "#4ade80",
+          textShadow: "0 0 30px rgba(74,222,128,0.4)"
+        }}>Mini Golf Tracker</h1>
+        <div style={{ color: "#64748b", fontSize: 13, marginTop: 4, letterSpacing: 2 }}>
+          PAR 46 · 18 HOLES
+        </div>
+      </div>
+
+      {/* Nav */}
+      <div style={{ display: "flex", justifyContent: "center", gap: 6, padding: "16px 16px 0", flexWrap: "wrap" }}>
+        {[["scorecard","📋 Scorecard"],["leaderboard","🏆 Leaderboard"],["averages","📊 Averages"]].map(([v, label]) => (
+          <button key={v} onClick={() => setView(v)} style={{
+            padding: "9px 20px", borderRadius: 24, border: "none", cursor: "pointer",
+            fontWeight: 700, fontSize: 13, letterSpacing: 1, textTransform: "uppercase",
+            background: view === v ? "#22c55e" : "rgba(255,255,255,0.05)",
+            color: view === v ? "#000" : "#94a3b8",
+            transition: "all 0.2s",
+            boxShadow: view === v ? "0 4px 20px rgba(34,197,94,0.4)" : "none"
+          }}>{label}</button>
+        ))}
+      </div>
+
+      <div style={{ maxWidth: 900, margin: "0 auto", padding: "20px 12px" }}>
+
+        {/* Add Players */}
+        {view === "scorecard" && (
+          <div style={{
+            background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)",
+            borderRadius: 16, padding: "20px", marginBottom: 20
+          }}>
+            <div style={{ fontSize: 13, fontWeight: 700, color: "#64748b", letterSpacing: 2, marginBottom: 14, textTransform: "uppercase" }}>
+              Players
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+              <input
+                value={newName}
+                onChange={e => { setNewName(e.target.value); setNameError(""); }}
+                onKeyDown={e => e.key === "Enter" && addPlayer()}
+                placeholder="Player name..."
+                style={{
+                  flex: 1, minWidth: 140, padding: "10px 14px", borderRadius: 10,
+                  border: "1px solid rgba(255,255,255,0.12)", background: "rgba(255,255,255,0.06)",
+                  color: "#e2e8f0", fontSize: 14, outline: "none"
+                }}
+              />
+              <button onClick={addPlayer} style={{
+                padding: "10px 20px", borderRadius: 10, border: "none",
+                background: "#22c55e", color: "#000", fontWeight: 800, fontSize: 14,
+                cursor: "pointer"
+              }}>+ Add</button>
+            </div>
+            {nameError && <div style={{ color: "#f87171", fontSize: 12, marginBottom: 8 }}>{nameError}</div>}
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {players.map((p, i) => (
+                <div key={p} style={{
+                  display: "flex", alignItems: "center", gap: 8, padding: "6px 12px",
+                  borderRadius: 20, background: `${COLORS[i % COLORS.length]}22`,
+                  border: `1px solid ${COLORS[i % COLORS.length]}55`
+                }}>
+                  <span style={{ width: 8, height: 8, borderRadius: "50%", background: COLORS[i % COLORS.length], display: "inline-block" }} />
+                  <span style={{ fontSize: 13, fontWeight: 600 }}>{p}</span>
+                  <button onClick={() => removePlayer(p)} style={{
+                    background: "none", border: "none", color: "#64748b",
+                    cursor: "pointer", fontSize: 14, padding: 0, lineHeight: 1
+                  }}>×</button>
+                </div>
+              ))}
+              {players.length === 0 && <span style={{ color: "#475569", fontSize: 13 }}>No players added yet</span>}
+            </div>
+          </div>
+        )}
+
+        {/* Scorecard */}
+        {view === "scorecard" && players.length > 0 && (
+          <div>
+            {/* Mobile-friendly hole-by-hole entry */}
+            {["Front 9 (Holes 1–9)", "Back 9 (Holes 10–18)"].map((label, sIdx) => {
+              const sectionHoles = sIdx === 0 ? HOLES.slice(0, 9) : HOLES.slice(9);
+              const sectionPar = sIdx === 0 ? OUT_PAR : IN_PAR;
+              return (
+                <div key={label} style={{
+                  background: "rgba(255,255,255,0.03)",
+                  border: "1px solid rgba(255,255,255,0.08)",
+                  borderRadius: 16, marginBottom: 16, overflow: "hidden"
+                }}>
+                  <div style={{
+                    background: sIdx === 0 ? "rgba(34,197,94,0.12)" : "rgba(96,165,250,0.12)",
+                    padding: "12px 18px", display: "flex", justifyContent: "space-between", alignItems: "center"
+                  }}>
+                    <span style={{ fontWeight: 800, fontSize: 14, letterSpacing: 1 }}>{label}</span>
+                    <span style={{ fontSize: 12, color: "#64748b" }}>Par {sectionPar}</span>
+                  </div>
+                  <div style={{ overflowX: "auto" }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 420 }}>
+                      <thead>
+                        <tr>
+                          <th style={{ padding: "10px 14px", textAlign: "left", fontSize: 11, color: "#64748b", fontWeight: 700, letterSpacing: 1, borderBottom: "1px solid rgba(255,255,255,0.06)" }}>PLAYER</th>
+                          {sectionHoles.map(h => (
+                            <th key={h.hole} style={{ padding: "10px 8px", textAlign: "center", fontSize: 11, color: "#64748b", fontWeight: 700, borderBottom: "1px solid rgba(255,255,255,0.06)", minWidth: 48 }}>
+                              <div style={{ color: "#94a3b8" }}>H{h.hole}</div>
+                              <div style={{ color: "#475569", fontWeight: 400 }}>P{h.par}</div>
+                            </th>
+                          ))}
+                          <th style={{ padding: "10px 10px", textAlign: "center", fontSize: 11, color: "#64748b", fontWeight: 700, borderBottom: "1px solid rgba(255,255,255,0.06)", minWidth: 52 }}>
+                            {sIdx === 0 ? "OUT" : "IN"}
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {players.map((p, pi) => {
+                          const secTotal = getTotal(scores[p] || {}, sectionHoles.map(h => h.hole));
+                          return (
+                            <tr key={p} style={{ borderBottom: "1px solid rgba(255,255,255,0.04)" }}>
+                              <td style={{ padding: "10px 14px", whiteSpace: "nowrap" }}>
+                                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                  <span style={{ width: 8, height: 8, borderRadius: "50%", background: COLORS[pi % COLORS.length], display: "inline-block", flexShrink: 0 }} />
+                                  <span style={{ fontSize: 13, fontWeight: 600 }}>{p}</span>
+                                </div>
+                              </td>
+                              {sectionHoles.map(h => {
+                                const val = scores[p]?.[h.hole];
+                                return (
+                                  <td key={h.hole} style={{ padding: "6px 4px", textAlign: "center" }}>
+                                    <input
+                                      type="number" min="1" max="10"
+                                      value={val ?? ""}
+                                      onChange={e => setScore(p, h.hole, e.target.value)}
+                                      style={{
+                                        width: 40, height: 36, textAlign: "center",
+                                        borderRadius: 8,
+                                        border: val ? `2px solid ${scoreColor(val, h.par)}66` : "1px solid rgba(255,255,255,0.1)",
+                                        background: val ? `${scoreColor(val, h.par)}18` : "rgba(255,255,255,0.05)",
+                                        color: val ? scoreColor(val, h.par) : "#e2e8f0",
+                                        fontSize: 14, fontWeight: 700, outline: "none",
+                                        WebkitAppearance: "none", MozAppearance: "textfield"
+                                      }}
+                                    />
+                                  </td>
+                                );
+                              })}
+                              <td style={{ padding: "6px 10px", textAlign: "center" }}>
+                                <div style={{
+                                  fontWeight: 800, fontSize: 15,
+                                  color: secTotal > 0
+                                    ? scoreColor(secTotal, sectionPar)
+                                    : "#475569"
+                                }}>
+                                  {secTotal > 0 ? secTotal : "–"}
+                                </div>
+                                {secTotal > 0 && (
+                                  <div style={{ fontSize: 10, color: "#64748b" }}>
+                                    {secTotal - sectionPar > 0 ? `+${secTotal - sectionPar}` : secTotal - sectionPar}
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* Totals row */}
+            <div style={{
+              background: "rgba(34,197,94,0.08)", border: "1px solid rgba(34,197,94,0.2)",
+              borderRadius: 16, padding: "16px 18px", marginBottom: 16
+            }}>
+              <div style={{ fontSize: 12, color: "#64748b", fontWeight: 700, letterSpacing: 2, marginBottom: 12, textTransform: "uppercase" }}>Total Scores</div>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                {players.map((p, pi) => {
+                  const out = getTotal(scores[p] || {}, outHoles);
+                  const inS = getTotal(scores[p] || {}, inHoles);
+                  const total = out + inS;
+                  const diff = total - TOTAL_PAR;
+                  return (
+                    <div key={p} style={{
+                      flex: "1 1 160px", background: "rgba(0,0,0,0.2)",
+                      borderRadius: 12, padding: "14px",
+                      border: `1px solid ${COLORS[pi % COLORS.length]}44`
+                    }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10 }}>
+                        <span style={{ width: 8, height: 8, borderRadius: "50%", background: COLORS[pi % COLORS.length], display: "inline-block" }} />
+                        <span style={{ fontSize: 13, fontWeight: 700 }}>{p}</span>
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "#64748b", marginBottom: 4 }}>
+                        <span>Out</span><span style={{ color: "#94a3b8" }}>{out || "–"}</span>
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "#64748b", marginBottom: 8 }}>
+                        <span>In</span><span style={{ color: "#94a3b8" }}>{inS || "–"}</span>
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+                        <span style={{ fontSize: 22, fontWeight: 900, color: total > 0 ? scoreColor(total, TOTAL_PAR) : "#475569" }}>{total || "–"}</span>
+                        {total > 0 && <span style={{ fontSize: 12, color: scoreColor(total, TOTAL_PAR), fontWeight: 700 }}>
+                          {diff === 0 ? "E" : diff > 0 ? `+${diff}` : diff}
+                        </span>}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <button
+              onClick={saveRound}
+              disabled={!currentFilled}
+              style={{
+                width: "100%", padding: "14px", borderRadius: 14, border: "none",
+                background: currentFilled ? "linear-gradient(90deg, #22c55e, #16a34a)" : "rgba(255,255,255,0.05)",
+                color: currentFilled ? "#000" : "#475569",
+                fontSize: 15, fontWeight: 800, cursor: currentFilled ? "pointer" : "not-allowed",
+                letterSpacing: 1, transition: "all 0.2s",
+                boxShadow: currentFilled ? "0 6px 30px rgba(34,197,94,0.35)" : "none"
+              }}
+            >
+              {currentFilled ? "💾 Save Round" : "Fill in all scores to save"}
+            </button>
+          </div>
+        )}
+
+        {/* Leaderboard */}
+        {view === "leaderboard" && (
+          <div style={{
+            background: "rgba(255,255,255,0.03)",
+            border: "1px solid rgba(255,255,255,0.08)",
+            borderRadius: 16, overflow: "hidden"
+          }}>
+            <div style={{ padding: "18px 20px", borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: "#64748b", letterSpacing: 2, textTransform: "uppercase" }}>🏆 Best Scores Leaderboard</div>
+            </div>
+            {leaderboard.length === 0 && (
+              <div style={{ padding: 32, textAlign: "center", color: "#475569" }}>No rounds saved yet</div>
+            )}
+            {leaderboard.map((entry, i) => (
+              <div key={entry.name} style={{
+                display: "flex", alignItems: "center", gap: 16,
+                padding: "16px 20px",
+                borderBottom: "1px solid rgba(255,255,255,0.04)",
+                background: i === 0 ? "rgba(255,215,0,0.05)" : "transparent"
+              }}>
+                <div style={{
+                  width: 36, height: 36, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center",
+                  fontWeight: 900, fontSize: 16,
+                  background: i === 0 ? "rgba(255,215,0,0.2)" : i === 1 ? "rgba(192,192,192,0.15)" : i === 2 ? "rgba(205,127,50,0.15)" : "rgba(255,255,255,0.05)",
+                  color: i === 0 ? "#ffd700" : i === 1 ? "#c0c0c0" : i === 2 ? "#cd7f32" : "#64748b",
+                  flexShrink: 0
+                }}>{i + 1}</div>
+                <div style={{ flex: 1 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span style={{ width: 8, height: 8, borderRadius: "50%", background: COLORS[players.indexOf(entry.name) % COLORS.length], display: "inline-block" }} />
+                    <span style={{ fontWeight: 700, fontSize: 15 }}>{entry.name}</span>
+                  </div>
+                  <div style={{ fontSize: 12, color: "#64748b", marginTop: 2 }}>
+                    {entry.rounds} round{entry.rounds !== 1 ? "s" : ""} · Avg: {entry.avg ?? "–"}
+                  </div>
+                </div>
+                <div style={{ textAlign: "right" }}>
+                  {entry.best !== null ? (
+                    <>
+                      <div style={{ fontSize: 26, fontWeight: 900, color: scoreColor(entry.best, TOTAL_PAR) }}>{entry.best}</div>
+                      <div style={{ fontSize: 11, color: "#64748b" }}>
+                        {entry.best - TOTAL_PAR === 0 ? "Even" : entry.best - TOTAL_PAR > 0 ? `+${entry.best - TOTAL_PAR}` : entry.best - TOTAL_PAR} vs par
+                      </div>
+                    </>
+                  ) : <span style={{ color: "#475569", fontSize: 14 }}>No rounds</span>}
+                </div>
+              </div>
+            ))}
+            {/* Score legend */}
+            <div style={{ padding: "14px 20px", borderTop: "1px solid rgba(255,255,255,0.06)", display: "flex", gap: 12, flexWrap: "wrap" }}>
+              {[["#ffd700","Eagle"],["#4ade80","Birdie"],["#94a3b8","Par"],["#fb923c","Bogey"],["#f87171","Double+"]].map(([c, l]) => (
+                <div key={l} style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: "50%", background: c, display: "inline-block" }} />
+                  <span style={{ color: "#64748b" }}>{l}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Averages */}
+        {view === "averages" && (
+          <div>
+            {holeAverages.length === 0 && (
+              <div style={{
+                background: "rgba(255,255,255,0.03)", borderRadius: 16,
+                padding: 32, textAlign: "center", color: "#475569"
+              }}>No rounds saved yet</div>
+            )}
+            {holeAverages.map((entry, pi) => {
+              const playerIdx = players.indexOf(entry.name);
+              const allRounds = rounds[entry.name] || [];
+              return (
+                <div key={entry.name} style={{
+                  background: "rgba(255,255,255,0.03)",
+                  border: `1px solid ${COLORS[playerIdx % COLORS.length]}33`,
+                  borderRadius: 16, marginBottom: 16, overflow: "hidden"
+                }}>
+                  <div style={{
+                    padding: "14px 18px", borderBottom: "1px solid rgba(255,255,255,0.06)",
+                    background: `${COLORS[playerIdx % COLORS.length]}11`,
+                    display: "flex", alignItems: "center", gap: 10
+                  }}>
+                    <span style={{ width: 10, height: 10, borderRadius: "50%", background: COLORS[playerIdx % COLORS.length], display: "inline-block" }} />
+                    <span style={{ fontWeight: 800, fontSize: 15 }}>{entry.name}</span>
+                    <span style={{ color: "#64748b", fontSize: 12 }}>{allRounds.length} round{allRounds.length !== 1 ? "s" : ""}</span>
+                  </div>
+                  {allRounds.length === 0 ? (
+                    <div style={{ padding: 20, color: "#475569", fontSize: 13 }}>No rounds saved yet for this player</div>
+                  ) : (
+                    <div style={{ overflowX: "auto" }}>
+                      <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 520 }}>
+                        <thead>
+                          <tr>
+                            {HOLES.map(h => (
+                              <th key={h.hole} style={{ padding: "10px 8px", textAlign: "center", fontSize: 11, color: "#64748b", borderBottom: "1px solid rgba(255,255,255,0.06)", minWidth: 42 }}>
+                                <div style={{ color: "#94a3b8" }}>H{h.hole}</div>
+                                <div style={{ color: "#475569", fontWeight: 400 }}>P{h.par}</div>
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            {HOLES.map(h => {
+                              const avg = entry.avgs[h.hole];
+                              const avgNum = parseFloat(avg);
+                              return (
+                                <td key={h.hole} style={{ padding: "10px 6px", textAlign: "center" }}>
+                                  <div style={{
+                                    fontSize: 14, fontWeight: 700,
+                                    color: avg === "-" ? "#475569" : scoreColor(Math.round(avgNum), h.par)
+                                  }}>
+                                    {avg}
+                                  </div>
+                                  {avg !== "-" && (
+                                    <div style={{ fontSize: 9, color: "#475569", marginTop: 2 }}>
+                                      {avgNum - h.par > 0 ? `+${(avgNum - h.par).toFixed(1)}` : (avgNum - h.par).toFixed(1)}
+                                    </div>
+                                  )}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  {allRounds.length > 0 && (
+                    <div style={{ padding: "12px 18px", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+                      <div style={{ fontSize: 11, color: "#64748b", marginBottom: 8, letterSpacing: 1, textTransform: "uppercase" }}>Round History</div>
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        {allRounds.map((r, ri) => {
+                          const t = HOLES.reduce((s, h) => s + (r[h.hole] || 0), 0);
+                          const diff = t - TOTAL_PAR;
+                          return (
+                            <div key={ri} style={{
+                              background: "rgba(0,0,0,0.2)", borderRadius: 8, padding: "8px 12px",
+                              border: `1px solid ${scoreColor(t, TOTAL_PAR)}44`
+                            }}>
+                              <div style={{ fontSize: 18, fontWeight: 900, color: scoreColor(t, TOTAL_PAR) }}>{t}</div>
+                              <div style={{ fontSize: 10, color: "#64748b" }}>{diff === 0 ? "E" : diff > 0 ? `+${diff}` : diff}</div>
+                              <div style={{ fontSize: 10, color: "#475569" }}>{r.date}</div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
